@@ -1,0 +1,18 @@
+{
+  "agent.zip": {
+    "bytes": 4068276,
+    "sha256": "122c92e5ea10e44c64de833ce3164603c3b3c08550b01174a1fd2afc29d93652"
+  },
+  "AlOx-NMTO-SNS-20261111.tar.gz": {
+    "bytes": 681111877,
+    "sha256": "70568975c0636949745ddeaf0acdab040a4add3ecd4ed0e639e804a881af5add"
+  },
+  "NMTO-47.1c.tar.gz": {
+    "bytes": 1285969,
+    "sha256": "ebc1aca0ce2833dd8fdd1ae1606ca511ba684edeea42c54abc57bad5de1d4129"
+  },
+  "nmto-new.tar.gz": {
+    "bytes": 5833756,
+    "sha256": "7568b3ecf9fc28f2847a6ebe93e618f7eb1b68b7da401716b91b2ca1e78e6921"
+  }
+}

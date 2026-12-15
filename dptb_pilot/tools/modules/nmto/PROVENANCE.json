@@ -1,0 +1,44 @@
+[
+  {
+    "file": "causal_low_energy.py",
+    "source": "AlOx-NMTO-SNS-20261111.tar.gz/cases/O_HCP/workflow/causal_low_energy.py",
+    "sha256": "a452864c925cff73e5e7a88fdcbcc0444d68693ace4220f7ebd0617720fcda89",
+    "changes": "Relative helper imports; remove machine-specific sys.path; handle empty high-Q subspace."
+  },
+  {
+    "file": "exact_bcs_embedding.py",
+    "source": "AlOx-NMTO-SNS-20261111.tar.gz/cases/O_HCP/workflow/exact_bcs_embedding.py",
+    "sha256": "6cf81d67460effa263db13eb0e1938b037d613a04eb56ac72b984d871bb65164",
+    "changes": "Relative helper imports; remove machine-specific sys.path; handle empty high-Q subspace."
+  },
+  {
+    "file": "supercurrent.py",
+    "source": "nmto-new.tar.gz/supercurrent/energy_dependent_supercurrent_full.py",
+    "sha256": "a685aaf7aa95d69a3fda0ce2ffe13c26422da598bb19700a56cf6210412a7090",
+    "changes": "Explicit roots/configuration; full and firstorder switch; strict missing S.dat handling; configurable quadrature; original main replaced by worker; no global builtins mutation."
+  },
+  {
+    "file": "nmto_kmat.py",
+    "source": "nmto-new.tar.gz/negf/nmto_kmat.py",
+    "sha256": "6f286759d75e1cbed43d85c87e27de11e2ac82eb075eb23fbb15ba40e54e317b",
+    "changes": "Only package-relative import. Input/mesh/size checks are performed by the tool wrapper."
+  },
+  {
+    "file": "nmto_negf.py",
+    "source": "nmto-new.tar.gz/negf/nmto_negf.py",
+    "sha256": "874aec2d10d15234880e047ce3474a41568b0264b09378044065420f4876a5b7",
+    "changes": "Only package-relative import. Input/mesh/size checks are performed by the tool wrapper."
+  },
+  {
+    "file": "green.py",
+    "source": "AlOx-NMTO-SNS-20261111.tar.gz/AlOx-NMTO-SNS-20261111/NMTO/NMTOIES/python/nmtoies/green.py",
+    "sha256": "e3e8770058b30385e5ab9ba00dd2186a037b0c496838e7e151d542375e84bed7",
+    "changes": "Unmodified numerical reference."
+  },
+  {
+    "file": "linalg.py",
+    "source": "AlOx-NMTO-SNS-20261111.tar.gz/AlOx-NMTO-SNS-20261111/NMTO/NMTOIES/python/nmtoies/linalg.py",
+    "sha256": "b8ac3ef18a6b8351cbff7e9c646f07ba8fa69abd1d5d47d7c3ddac59d25d8a26",
+    "changes": "Unmodified numerical reference."
+  }
+]

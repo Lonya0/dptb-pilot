@@ -1,0 +1,28 @@
+--- a/full_codex_plugin/dptb-pilot-full/runtime/registry.py
++++ b/full_codex_plugin/dptb-pilot-full/runtime/registry.py
+@@ -182,6 +182,14 @@
+ }
+ 
+ 
++# NMTO Full-plugin extension (implementation remains under modules/nmto).
++from dptb_pilot.tools.modules.nmto import TOOLS as _NMTO_TOOLS, READ_ONLY_TOOLS as _NMTO_READ_ONLY
++TOOL_IMPORTS += tuple(
++    ("dptb_pilot.tools.modules.nmto", name, "nmto") for name in _NMTO_TOOLS
++)
++REMOTE_TOOL_NAMES.update(_NMTO_TOOLS)
++
++
+ class ToolRegistry:
+     def __init__(self) -> None:
+         self._tools: dict[str, ToolSpec] = {}
+@@ -221,6 +229,10 @@
+                 requires_confirmation=category in {"deeptb", "abacus", "lammps", "dpnegf", "deepmd"} or function_name == "check_remote_environment",
+                 description=inspect.getdoc(function) or "",
+             )
++            if category == "nmto":
++                spec.read_only = function_name in _NMTO_READ_ONLY
++                spec.requires_confirmation = not spec.read_only
++                spec.parallel_safe = False
+         except Exception as exc:
+             message = f"{type(exc).__name__}: {exc}"
+             self.errors[function_name] = message

@@ -1,0 +1,12 @@
+name: nmto-pilot
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - numpy
+  - scipy
+  - matplotlib
+  - pip
+  - pytest
+# Fortran toolchains and the existing Pilot remote-worker dependencies are
+# supplied by the site profile; see REMOTE_ENVIRONMENT.md.

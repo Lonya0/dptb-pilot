@@ -1,0 +1,11 @@
+{
+  "steps": [
+    {"id":"prepare","tool":"nmto_prepare_case","arguments":{"source_dir":"periodic_input","work_path":".","output_dir_name":"periodic"}},
+    {"id":"scf","tool":"nmto_run_scf","arguments":{"work_dir":"periodic","initialize":true}},
+    {"id":"bands","tool":"nmto_run_postprocess","arguments":{"work_dir":"periodic","task":"nmbnd","expected_outputs":["BNDS"]}},
+    {"id":"dos","tool":"nmto_run_postprocess","arguments":{"work_dir":"periodic","task":"nmdos","expected_outputs":["DOS2"]}},
+    {"id":"band_text","tool":"nmto_run_postprocess","arguments":{"work_dir":"periodic","task":"gnubnd","expected_outputs":["BNDS.DAT"],"stdin_text":"NMTO bands\nt\nt\nt\nt\nt\nf\n-25 15\n"}},
+    {"id":"kmat","tool":"nmto_export_kmat","arguments":{"work_dir":"periodic","mode":"nmrs"}},
+    {"id":"negf","tool":"nmto_run_negf","arguments":{"kmat_file":"periodic/KMAT","energies_ry":[0.1,0.2],"axis":2,"work_path":".","output_dir_name":"negf"}}
+  ]
+}

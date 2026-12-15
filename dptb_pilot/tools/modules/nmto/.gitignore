@@ -1,0 +1,17 @@
+__pycache__/
+.pytest_cache/
+.inspection/
+.test-work/
+# Local node acceptance outputs and generated visualizations
+node_acceptance/
+NODE_ACCEPTANCE.md
+FULL_IMAGE_READINESS.md
+TEST_REPORT.md
+*.o
+*.mod
+*.so
+*.dll
+*.exe
+*.run
+*.tar.gz
+*.zip

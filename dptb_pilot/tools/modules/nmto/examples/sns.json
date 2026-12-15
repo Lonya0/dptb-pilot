@@ -1,0 +1,10 @@
+{
+  "steps": [
+    {"id":"prepare","tool":"nmto_prepare_sns_case","arguments":{"sns_root":"AlOx-NMTO-SNS-20261111","case":"O_HCP","work_path":".","output_dir_name":"hcp"}},
+    {"id":"open_scf","tool":"nmto_run_open_scf","arguments":{"sns_root":"AlOx-NMTO-SNS-20261111","case_dir":"hcp","restart":false}},
+    {"id":"transport","tool":"nmto_run_transport","arguments":{"sns_root":"AlOx-NMTO-SNS-20261111","case_dir":"hcp","energies_ev":[-0.0018,-0.0002,0,0.0002,0.0018],"mesh":16,"adaptive":true,"workers":4}},
+    {"id":"full","tool":"nmto_run_supercurrent","arguments":{"sns_root":"AlOx-NMTO-SNS-20261111","transport_dir":"hcp/workflow/thin/transport_scf4","model":"full","work_path":".","output_dir_name":"full_cpr"}},
+    {"id":"firstorder","tool":"nmto_run_supercurrent","arguments":{"sns_root":"AlOx-NMTO-SNS-20261111","transport_dir":"hcp/workflow/thin/transport_scf4","model":"firstorder","work_path":".","output_dir_name":"firstorder_cpr"}},
+    {"id":"split","tool":"nmto_split_cpr","arguments":{"input_file":"full_cpr/cpr.dat","work_path":".","output_dir_name":"cpr_split"}}
+  ]
+}
