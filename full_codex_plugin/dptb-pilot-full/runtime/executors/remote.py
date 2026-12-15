@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
+import shutil
 import subprocess
 from ..processes import background_process_options
 import sys
@@ -13,6 +15,13 @@ from urllib.parse import urlparse
 
 from ..config import get_secret, python_executable
 from ..registry import ToolRegistry, _convert_inputs
+
+
+class _RemotePath(type(Path())):
+    """Serialize with the destination platform's Path class, not WindowsPath."""
+
+    def __reduce__(self):
+        return Path, (self.as_posix(),)
 
 
 class RemoteSubmissionUncertain(RuntimeError):
@@ -34,7 +43,7 @@ def _execution_config(profile_id: str, profile: dict[str, Any]) -> dict[str, Any
         if not username or not project_id:
             raise RuntimeError("Bohrium profile requires username/email and project_id")
         resources = dict(profile.get("resources") or {})
-        resources.setdefault("envs", {})
+        resources["envs"] = {**resources.get("envs", {}), "DPTB_PILOT_LOCAL_MODE": "1"}
         return {
             "type": "dispatcher",
             "machine": {
@@ -60,8 +69,17 @@ def _execution_config(profile_id: str, profile: dict[str, Any]) -> dict[str, Any
         missing = [key for key in required if not profile.get(key)]
         if missing:
             raise RuntimeError(f"Slurm profile is missing: {', '.join(missing)}")
+        root = str(profile["remote_root"])
+        if not re.fullmatch(r"/[A-Za-z0-9_./-]+", root) or ".." in root.split("/"):
+            raise ValueError("Slurm remote_root must be an absolute POSIX path without spaces or shell metacharacters")
         resources = dict(profile.get("resources") or {})
-        resources.setdefault("envs", {})
+        flags = resources.get("custom_flags", [])
+        if isinstance(flags, str):
+            flags = [flags]
+        if not isinstance(flags, list) or any(not isinstance(flag, str) or not flag.strip() or "\x00" in flag for flag in flags):
+            raise ValueError("Slurm profile resources.custom_flags must be a list of non-empty shell lines")
+        resources["custom_flags"] = flags
+        resources["envs"] = {**resources.get("envs", {}), "DPTB_PILOT_LOCAL_MODE": "1"}
         return {
             "type": "dispatcher",
             "machine": {
@@ -72,7 +90,8 @@ def _execution_config(profile_id: str, profile: dict[str, Any]) -> dict[str, Any
                     "hostname": profile["hostname"],
                     "username": profile["username"],
                     "port": int(profile.get("port", 22)),
-                    "key_filename": profile["key_filename"],
+                    "key_filename": str(Path(profile["key_filename"]).expanduser().resolve()),
+                    "timeout": int(profile.get("timeout", 60)),
                 },
             },
             "resources": resources,
@@ -96,12 +115,17 @@ class RemoteExecutor:
         register_nested_path_dispatcher()
         config = _execution_config(profile_id, profile)
         executor_type = config.pop("type")
+        if str(profile.get("type", "")).lower() == "slurm":
+            from dptb_pilot.tools.slurm_executor import SlurmExecutor
+            return SlurmExecutor(**config)
         return executor_dict[executor_type](**config)
 
     def _stage_args(self, profile_id: str, profile: dict[str, Any], tool: str, args: dict[str, Any], task_dir: Path) -> dict[str, Any]:
         spec = self.registry.get(tool)
         converted = _convert_inputs(spec.function, args)
         from dp.agent.server.storage import storage_dict
+
+        staged_paths: dict[Path, str] = {}
 
         def stage(value: Any, field: str) -> Any:
             raw_value = os.fspath(value) if isinstance(value, (str, Path)) else None
@@ -120,11 +144,25 @@ class RemoteExecutor:
                 storage = storage_dict[scheme](**config)
                 destination = task_dir / "inputs" / field
                 destination.parent.mkdir(parents=True, exist_ok=True)
-                return Path(storage.download(key, str(destination)))
+                downloaded = Path(storage.download(key, str(destination)))
+                return _RemotePath(downloaded.relative_to(task_dir).as_posix())
             if isinstance(value, Path):
-                return value
-            if isinstance(value, str) and (os.path.isabs(value) or value.startswith(".")):
-                return Path(value)
+                source = value.expanduser().resolve(strict=True)
+                try:
+                    return _RemotePath(source.relative_to(task_dir.resolve()).as_posix())
+                except ValueError:
+                    pass
+                if source in staged_paths:
+                    return _RemotePath(staged_paths[source])
+                destination = task_dir / "inputs" / field / source.name
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                if source.is_dir():
+                    shutil.copytree(source, destination)
+                else:
+                    shutil.copy2(source, destination)
+                relative = destination.relative_to(task_dir).as_posix()
+                staged_paths[source] = relative
+                return _RemotePath(relative)
             if isinstance(value, list):
                 return [stage(item, f"{field}-{index}") for index, item in enumerate(value)]
             if isinstance(value, tuple):
@@ -172,6 +210,9 @@ class RemoteExecutor:
         """Run DPDispatcher in a child process so independent submissions never share cwd."""
         runtime_dir = Path(__file__).resolve().parents[1]
         env = os.environ.copy()
+        # Task staging contains a compute-node package snapshot. The controller
+        # must import the installed runtime, including recovery fixes after restart.
+        env["PYTHONSAFEPATH"] = "1"
         repo_root = os.getenv("DPTB_PILOT_REPO_ROOT")
         env["DPTB_PILOT_LOCAL_MODE"] = "1"
         if repo_root:
@@ -190,7 +231,9 @@ class RemoteExecutor:
             message = stderr.decode("utf-8", errors="replace").strip() or stdout.decode("utf-8", errors="replace")
             raise RemoteOperationError(message or f"remote worker exited {process.returncode}", uncertain=payload.get("operation") == "submit")
         if not response.get("ok"):
-            raise RemoteOperationError(response.get("error") or "remote worker failed", uncertain=bool(response.get("uncertain")))
+            detail = response.get("error") or stderr.decode("utf-8", errors="replace").strip() or "remote worker failed without a JSON response"
+            uncertain = bool(response.get("uncertain")) if response else payload.get("operation") == "submit"
+            raise RemoteOperationError(detail, uncertain=uncertain)
         if process.returncode != 0:
             message = stderr.decode("utf-8", errors="replace").strip() or f"remote worker exited {process.returncode}"
             raise RemoteOperationError(message, uncertain=payload.get("operation") == "submit")
@@ -220,6 +263,7 @@ class RemoteExecutor:
             "remote_task_id": response.get("job_id"),
             "submission_hash": response.get("job_id"),
             "bohrium_job_id": (response.get("extra_info") or {}).get("bohr_job_id"),
+            "slurm_job_id": (response.get("extra_info") or {}).get("slurm_job_id"),
             "submitted_at": time.time(),
         }
 

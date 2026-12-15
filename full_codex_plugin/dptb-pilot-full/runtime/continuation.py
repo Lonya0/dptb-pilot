@@ -189,6 +189,8 @@ def tick(store: StateStore) -> list[str]:
     launched = []
     with file_lock(store.session / "continuation-guard"):
         for value in store.list("continuations"):
+            if value.get("host") == "dsh":
+                continue
             if value["status"] != "waiting" or not value.get("idle_since") or time.time() - value["idle_since"] < 3:
                 continue
             done, targets = ready(store, value)

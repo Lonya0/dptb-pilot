@@ -34,6 +34,14 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
+# DSH dependencies, bundled runtimes, and generated distribution files
+/full_dsh_plugin/**/node_modules/
+/full_dsh_plugin/**/node/
+/full_dsh_plugin/**/nodejs/
+/full_dsh_plugin/**/lib/
+/full_dsh_plugin/**/dist/
+/full_dsh_plugin/**/*.tgz
+/full_dsh_plugin/**/*.tsbuildinfo
 .npm/
 web_ui/dist/
 web_ui/.env.local

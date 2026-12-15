@@ -147,6 +147,15 @@ def upsert_profile(profile_id: str, profile: dict[str, Any], secrets: dict[str, 
         raise ValueError("Remote profile type must be 'bohrium' or 'slurm'")
     secret_fields = {"password", "access_key", "app_key", "token"}
     clean = {key: value for key, value in profile.items() if key not in secret_fields}
+    if machine_type == "slurm":
+        resources = dict(clean.get("resources") or {})
+        flags = resources.get("custom_flags", [])
+        if isinstance(flags, str):
+            flags = [flags]
+        if not isinstance(flags, list) or any(not isinstance(flag, str) or not flag.strip() or "\x00" in flag for flag in flags):
+            raise ValueError("Slurm resources.custom_flags must be a list of non-empty shell lines")
+        resources["custom_flags"] = flags
+        clean["resources"] = resources
     data = load_config()
     data["profiles"][profile_id] = clean
     if secrets:
@@ -165,6 +174,23 @@ def select_profile(profile_id: str) -> dict[str, Any]:
     data["active_profile"] = profile_id
     save_config(data)
     return {"active_profile": profile_id}
+
+
+def import_dispatcher_profile(profile_id: str, filename: str, step: str, key_filename: str) -> dict[str, Any]:
+    """Import one explicit negf-flow/DPDispatcher SSH step without credentials."""
+    document = json.loads(Path(filename).expanduser().read_text(encoding="utf-8-sig"))
+    executor = document["step_configs"][step]["executor"]
+    machine = executor["machine_dict"]
+    if machine.get("batch_type", "").lower() != "slurm" or machine.get("context_type", "").lower() != "sshcontext":
+        raise ValueError("Selected step must use Slurm and SSHContext")
+    remote = machine["remote_profile"]
+    key = Path(key_filename).expanduser().resolve(strict=True)
+    if not key.is_file():
+        raise ValueError("SSH key_filename must point to a local file")
+    profile = {"type": "slurm", "remote_root": machine["remote_root"], "key_filename": str(key),
+               "resources": executor["resources_dict"],
+               **{field: remote[field] for field in ("hostname", "username", "port", "timeout") if field in remote}}
+    return upsert_profile(profile_id, profile)
 
 
 def resolve_profile(profile_id: str | None = None) -> tuple[str, dict[str, Any]]:

@@ -20,6 +20,8 @@ _TEXT_SUFFIXES = {".json", ".yaml", ".yml", ".txt", ".md", ".csv", ".log", ".out
 
 def is_artifact_producer(tool: str, category: str) -> bool:
     """Exclude retrieval, inspection, and file-conversion tools from compute artifacts."""
+    if tool == "check_remote_environment":
+        return True
     return category not in {"knowledge", "system", "artifact"} and not tool.startswith(("convert_", "search_", "list_", "read_", "get_file_path", "download_"))
 
 

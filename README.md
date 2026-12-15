@@ -23,6 +23,8 @@ DeePTB Pilot 是一个围绕 [DeePTB](https://github.com/deepmodeling/DeePTB) �
 
 仓库同时提供 **Codex Full 全量插件版（DPTB Pilot Full）**，将科研工具、知识库检索、工作流审批、本地/远程计算和产物管理集成到 Codex 工作区，无需单独部署 MCP 服务、FastAPI 后端或独立 LLM Agent。安装与使用见下文 [Codex 插件](#codex-插件)。相关论文的输入文件、模型和配置资源整理在 [`docs/paper_resource/`](docs/paper_resource/)。
 
+另提供面向 **DeepSeek Harness 的 DPTB Pilot Full 插件发行版**，使用 DSH 原生 Cordis 工具和 Profile 插件管理。远程任务由独立本地 runner 跟踪，即使关闭 DSH 也会持续运行，并在宿主恢复后向原会话排队交付结果。安装、审批和恢复说明见 [DSH 插件指南](full_dsh_plugin/dptb-pilot-full/README.md)。
+
 ## 系统架构
 
 ![DeePTB Pilot 系统架构图](deeptb_pilot_architecture.png)

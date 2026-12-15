@@ -1,3 +1,4 @@
+import os
 import shutil
 import uuid
 from pathlib import Path
@@ -5,6 +6,43 @@ from typing import Any
 
 from dp.agent.server.executor import executor_dict
 from dp.agent.server.executor.dispatcher_executor import DispatcherExecutor
+
+
+class _PortableDispatcherOS:
+    """Limit Windows link compatibility to the upstream staging module."""
+
+    def __getattr__(self, name):
+        return getattr(os, name)
+
+    def symlink(self, source, target, *args, **kwargs):
+        if Path(source).name == "dptb_pilot" and (Path(source) / "tools" / "init.py").is_file():
+            # The remote worker needs code and runtime assets, not the local
+            # RAG corpus (hundreds of MB with Windows-incompatible long paths).
+            if os.path.exists(target):
+                raise FileExistsError(f"Package staging target already exists: {target}")
+            def ignore(directory, names):
+                skipped = {"__pycache__"}
+                if Path(directory) == Path(source) / "tools":
+                    skipped.add("data")
+                return skipped.intersection(names)
+            shutil.copytree(source, target, ignore=ignore)
+            return
+        # A directory junction created on a previous staging attempt is not
+        # reported as a symlink by Python 3.11. Reuse it only for the same source.
+        if os.path.exists(target) and os.path.samefile(source, target):
+            return
+        try:
+            return os.symlink(source, target, *args, **kwargs)
+        except OSError as exc:
+            if os.name != "nt" or getattr(exc, "winerror", None) != 1314:
+                raise
+            if os.path.isdir(source):
+                import _winapi
+
+                _winapi.CreateJunction(os.path.abspath(source), os.path.abspath(target))
+            else:
+                # File staging also must work without the symlink privilege.
+                shutil.copy2(source, target)
 
 
 class NestedPathDispatcherExecutor(DispatcherExecutor):
@@ -27,7 +65,7 @@ class NestedPathDispatcherExecutor(DispatcherExecutor):
                     relative = None
                 if relative is not None and relative.parts:
                     forwarded[cwd / relative.parts[0]] = cwd / relative.parts[0]
-                    return relative
+                    return type(value)(relative)
 
                 if source in staged_paths:
                     return staged_paths[source].relative_to(cwd)
@@ -82,4 +120,26 @@ class NestedPathDispatcherExecutor(DispatcherExecutor):
 
 
 def register_nested_path_dispatcher() -> None:
+    # Bohrium's DPDispatcher context writes ``.sub`` shell scripts in text
+    # mode. On Windows, the default newline translation turns their LF into
+    # CRLF before upload, which makes Linux reject the script. Normalize and
+    # write without platform newline translation at the point where the
+    # context materializes the remote file.
+    from dpdispatcher.contexts.dp_cloud_server_context import BohriumContext
+
+    if not getattr(BohriumContext.write_local_file, "_dptb_lf_only", False):
+        def write_local_file_lf(self, fname, write_str):
+            normalized = write_str.replace("\r\n", "\n").replace("\r", "\n")
+            local_path = os.path.join(self.local_root, fname)
+            with open(local_path, "w", newline="\n") as stream:
+                stream.write(normalized)
+            return local_path
+
+        write_local_file_lf._dptb_lf_only = True
+        BohriumContext.write_local_file = write_local_file_lf
+
+    if os.name == "nt":
+        import dp.agent.server.executor.dispatcher_executor as upstream
+
+        upstream.os = _PortableDispatcherOS()
     executor_dict['dispatcher'] = NestedPathDispatcherExecutor

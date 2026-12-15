@@ -126,6 +126,13 @@ class WorkflowEngine:
         execution = workflow.get("execution") or {}
         mode = str(execution.get("mode") or "Local")
         profile_id, profile = resolve_profile(execution.get("profile_id"))
+        if workflow.get("host") == "dsh" and workflow.get("profile_snapshot") is not None:
+            # The exact non-secret resource configuration was part of approval.
+            if profile != workflow["profile_snapshot"]:
+                workflow.update(status="failed", error="Execution profile changed since DSH workflow approval; review and approve a new workflow.", finished_at=utc_now())
+                self.store.save("workflows", workflow_id, workflow)
+                return workflow
+            profile = workflow["profile_snapshot"]
         max_parallelism = max(1, min(32, int(execution.get("max_parallelism") or load_config().get("max_parallelism", 4))))
         failure_policy = str(execution.get("failure_policy") or "continue_independent")
         task_states: dict[str, dict[str, Any]] = {}
@@ -248,6 +255,9 @@ class WorkflowEngine:
         state["idempotency_key"] = hashlib.sha256(stable.encode("utf-8")).hexdigest()
         state["submission_hash"] = hashlib.sha256((state["idempotency_key"] + ":" + profile_id).encode("utf-8")).hexdigest()
         state["submission_started_at"] = utc_now()
+        state["profile_id"] = profile_id
+        state["profile_snapshot"] = profile
+        state["task_dir"] = str(self.store.files / "runs" / workflow_id / node.id)
         self.store.save("tasks", f"{workflow_id}-{node.id}", state)
         self.store.append_event({"type": "task_started", "workflow_id": workflow_id, "task_id": node.id, "tool": node.tool})
         try:
@@ -267,6 +277,7 @@ class WorkflowEngine:
                 state["remote_task_id"] = response.get("remote_task_id")
                 state["submission_hash"] = response.get("submission_hash") or state["submission_hash"]
                 state["bohrium_job_id"] = response.get("bohrium_job_id")
+                state["slurm_job_id"] = response.get("slurm_job_id")
                 state["profile_id"] = profile_id
                 state["task_dir"] = str(task_dir)
                 state["status"] = "submitted"

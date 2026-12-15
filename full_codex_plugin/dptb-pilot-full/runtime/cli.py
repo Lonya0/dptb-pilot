@@ -115,6 +115,7 @@ def build_parser() -> argparse.ArgumentParser:
     reconcile = task_sub.add_parser("reconcile")
     reconcile.add_argument("id")
     reconcile.add_argument("--submission-hash")
+    reconcile.add_argument("--slurm-job-id")
     reconcile.add_argument("--mark-not-submitted", action="store_true")
 
     artifact = sub.add_parser("artifact")
@@ -148,6 +149,11 @@ def build_parser() -> argparse.ArgumentParser:
     select = profile_sub.add_parser("select")
     select.add_argument("id")
     profile_sub.add_parser("list")
+    importer = profile_sub.add_parser("import-dispatcher")
+    importer.add_argument("id")
+    importer.add_argument("--file", required=True)
+    importer.add_argument("--step", required=True)
+    importer.add_argument("--key-file", required=True)
 
     runner = sub.add_parser("runner")
     runner_sub = runner.add_subparsers(dest="runner_command", required=True)
@@ -321,7 +327,7 @@ async def dispatch(args: argparse.Namespace) -> int:
                 profile_id, profile = resolve_profile(args.profile)
                 task_dir = store.files / "runs" / "standalone" / task_id
                 idempotency_key, submission_hash = _fingerprint(args.name, values, profile_id)
-                state = {"state_id": task_id, "task_id": task_id, "workflow_id": None, "tool": args.name, "args": values, "status": "running" if str(profile.get("type", "local")).lower() == "local" else "submitting", "created_at": utc_now(), "task_dir": str(task_dir), "profile_id": profile_id, "execution_mode": str(profile.get("type") or "local").title(), "idempotency_key": idempotency_key, "submission_hash": submission_hash}
+                state = {"state_id": task_id, "task_id": task_id, "workflow_id": None, "tool": args.name, "args": values, "status": "running" if str(profile.get("type", "local")).lower() == "local" else "submitting", "created_at": utc_now(), "task_dir": str(task_dir), "profile_id": profile_id, "profile_snapshot": profile, "execution_mode": str(profile.get("type") or "local").title(), "idempotency_key": idempotency_key, "submission_hash": submission_hash}
                 store.save("tasks", task_id, state)
                 remote_mode = str(profile.get("type", "local")).lower() != "local"
                 goal = continuation.attach(store, "tasks", task_id, f"Complete {args.name} and inspect its results") if remote_mode else None
@@ -343,7 +349,7 @@ async def dispatch(args: argparse.Namespace) -> int:
                         status = "submitted"
                         result = response.get("remote")
                         remote = response.get("remote_task_id")
-                        state.update({"remote_submission": response, "bohrium_job_id": response.get("bohrium_job_id"), "submission_hash": response.get("submission_hash") or submission_hash})
+                        state.update({"remote_submission": response, "bohrium_job_id": response.get("bohrium_job_id"), "slurm_job_id": response.get("slurm_job_id"), "submission_hash": response.get("submission_hash") or submission_hash})
                     except Exception as exc:
                         from .executors.remote import RemoteSubmissionUncertain
                         status = "submission_unknown" if isinstance(exc, RemoteSubmissionUncertain) else "failed"
@@ -368,7 +374,12 @@ async def dispatch(args: argparse.Namespace) -> int:
                     raise ValueError("Only a task in submission_unknown state can be reconciled")
                 if bool(args.submission_hash) == bool(args.mark_not_submitted):
                     raise ValueError("Provide exactly one of --submission-hash or --mark-not-submitted")
+                if args.slurm_job_id and (not args.submission_hash or str(state.get("execution_mode", "")).lower() != "slurm"):
+                    raise ValueError("--slurm-job-id requires a Slurm submission hash")
                 if args.submission_hash:
+                    if str(state.get("execution_mode", "")).lower() == "slurm":
+                        from dptb_pilot.tools.slurm_executor import SlurmExecutor
+                        state["slurm_job_id"] = SlurmExecutor.reconcile(state["task_dir"], args.submission_hash, args.slurm_job_id)
                     state["remote_task_id"] = args.submission_hash
                     state["submission_hash"] = args.submission_hash
                     state["status"] = "submitted"
@@ -406,7 +417,10 @@ async def dispatch(args: argparse.Namespace) -> int:
             if args.task_command == "cancel" and state.get("remote_task_id") and state.get("status") in {"submitted", "running"}:
                 from .executors.remote import RemoteExecutor
 
-                profile_id, profile = resolve_profile(state.get("profile_id"))
+                if state.get("profile_snapshot") is not None:
+                    profile_id, profile = state["profile_id"], state["profile_snapshot"]
+                else:
+                    profile_id, profile = resolve_profile(state.get("profile_id"))
                 await RemoteExecutor(registry).cancel(profile_id, profile, state["remote_task_id"], Path(state["task_dir"]))
                 state["status"] = "cancelled"
                 store.save("tasks", args.id, state)
@@ -454,6 +468,9 @@ async def dispatch(args: argparse.Namespace) -> int:
                 return _result(redacted_config().get("profiles", {}))
             if args.profile_command == "select":
                 return _result(select_profile(args.id))
+            if args.profile_command == "import-dispatcher":
+                from .config import import_dispatcher_profile
+                return _result(import_dispatcher_profile(args.id, args.file, args.step, args.key_file))
             values = json.loads(args.input_json)
             if not isinstance(values, dict):
                 raise ValueError("Profile input JSON must be an object")

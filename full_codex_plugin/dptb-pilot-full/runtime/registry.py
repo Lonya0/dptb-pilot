@@ -167,6 +167,7 @@ TOOL_IMPORTS: tuple[tuple[str, str, str], ...] = (
     ("dptb_pilot.tools.modules.knowledge.rag_tool", "search_knowledge_base", "knowledge"),
     ("dptb_pilot.tools.modules.system.workspace_tool", "list_workspace_files", "system"),
     ("dptb_pilot.tools.modules.system.workspace_tool", "read_file_content", "system"),
+    ("dptb_pilot.tools.modules.system.remote_smoke", "check_remote_environment", "system"),
     ("dptb_pilot.tools.modules.util.download_artifact", "download_artifact", "artifact"),
     ("dptb_pilot.tools.modules.util.get_file_path", "get_file_path", "system"),
 )
@@ -177,6 +178,7 @@ REMOTE_TOOL_NAMES = {
     "hamiltonian_test", "run_abacus", "run_abacus_scf_nscf", "dpnegf_get_abacus_overlap",
     "dpnegf_run_lammps_task", "dpnegf_run_negf_task", "train_deepmd_model",
     "finetune_dpa3_model", "train_deeptb_model",
+    "check_remote_environment",
 }
 
 
@@ -216,7 +218,7 @@ class ToolRegistry:
                 remote_capable=function_name in REMOTE_TOOL_NAMES,
                 read_only=function_name.startswith(("search_", "list_", "read_", "abacus_get_", "band_gap", "abacus_band_gap", "get_file_path")),
                 parallel_safe=category in {"plot", "knowledge", "visualization"} or function_name in REMOTE_TOOL_NAMES,
-                requires_confirmation=category in {"deeptb", "abacus", "lammps", "dpnegf", "deepmd"},
+                requires_confirmation=category in {"deeptb", "abacus", "lammps", "dpnegf", "deepmd"} or function_name == "check_remote_environment",
                 description=inspect.getdoc(function) or "",
             )
         except Exception as exc:
@@ -296,7 +298,7 @@ def _validate_value(tool_name: str, key: str, value: Any, schema: dict[str, Any]
                 pass
         raise ValueError(f"{tool_name}.{key} does not match an accepted type")
     expected = schema.get("type")
-    valid = value is None and not expected
+    valid = expected is None
     if expected == "string":
         valid = isinstance(value, str)
     elif expected == "null":

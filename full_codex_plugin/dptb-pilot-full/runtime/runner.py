@@ -24,6 +24,10 @@ async def run_once(session_id: str = "default") -> dict[str, object]:
 
 async def _run_once(session_id: str = "default") -> dict[str, object]:
     store = StateStore(session_id=session_id)
+    # DSH enqueues durable submissions; the independent runner owns network I/O.
+    from .dsh import submit_queued, tick as dsh_tick
+
+    await submit_queued(store)
     remote = RemoteExecutor(ToolRegistry())
     updated = []
 
@@ -33,7 +37,14 @@ async def _run_once(session_id: str = "default") -> dict[str, object]:
         previous_status = str(task.get("status") or "")
         task_dir = Path(task.get("task_dir") or store.files / "runs" / str(task.get("workflow_id")) / str(task.get("task_id")))
         try:
-            profile_id, profile = resolve_profile(str(task.get("profile_id") or "") or None)
+            profile_id = str(task.get("profile_id") or "")
+            profile = task.get("profile_snapshot")
+            if profile is None:
+                profile_id, profile = resolve_profile(profile_id or None)
+            if task.get("profile_snapshot") is None and task.get("workflow_id"):
+                parent = store.load("workflows", str(task["workflow_id"])) or {}
+                if parent.get("host") == "dsh" and parent.get("profile_snapshot") is not None:
+                    profile = parent["profile_snapshot"]
             status = (await remote.status(profile_id, profile, str(task["remote_task_id"]), task_dir)).lower()
             if status in {"succeeded", "finished", "completed"}:
                 task["result"] = await remote.result(profile_id, profile, str(task["remote_task_id"]), task_dir)
@@ -48,6 +59,7 @@ async def _run_once(session_id: str = "default") -> dict[str, object]:
             else:
                 task["status"] = "running"
             task["last_polled_at"] = utc_now()
+            task.pop("last_poll_error", None)
             if task["status"] in {"succeeded", "failed"}:
                 task["finished_at"] = utc_now()
             state_id = str(task.get("state_id") or f"{task.get('workflow_id')}-{task.get('task_id')}")
@@ -103,7 +115,7 @@ async def _run_once(session_id: str = "default") -> dict[str, object]:
             store.save("workflows", workflow_id, workflow)
     from .continuation import tick
 
-    return {"updated": updated, "wakeups": tick(store), "timestamp": utc_now()}
+    return {"updated": updated, "wakeups": tick(store) + dsh_tick(store), "timestamp": utc_now()}
 
 
 async def serve(session_id: str = "default", once: bool = False) -> None:
